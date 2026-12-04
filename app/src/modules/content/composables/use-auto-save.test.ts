@@ -34,6 +34,7 @@ vi.mock('@/stores/notifications', () => ({
 
 function setup(opts?: {
 	enabled?: boolean;
+	createAllowed?: boolean;
 	debounceMs?: number;
 	currentVersionDateUpdated?: string | null;
 	saveCallback?: (forceNewRevision: boolean) => Promise<void>;
@@ -52,6 +53,7 @@ function setup(opts?: {
 	const api = scope.run(() =>
 		useAutoSave(edits, saveCallback, {
 			currentVersion,
+			createVersionsAllowed: ref(opts?.createAllowed ?? true),
 			updateVersionsAllowed,
 			collection,
 			debounceMs: opts?.debounceMs,
@@ -83,6 +85,32 @@ async function flushDebounce(ms = AUTO_SAVE_DEBOUNCE_MS) {
 
 describe('useAutoSave', () => {
 	describe('basic save flow', () => {
+		it('requires Create for a new version and Update after the version receives an ID', async () => {
+			const { edits, currentVersion, updateVersionsAllowed, saveCallback } = setup({ enabled: false, createAllowed: true });
+			currentVersion.value = { id: '+', key: 'draft' };
+			edits.value = { title: 'First edit' };
+			await flushDebounce();
+			expect(saveCallback).toHaveBeenCalledTimes(1);
+
+			currentVersion.value = { id: 'v1', key: 'draft' };
+			edits.value = { title: 'Saved version edit' };
+			await flushDebounce();
+			expect(saveCallback).toHaveBeenCalledTimes(1);
+
+			updateVersionsAllowed.value = true;
+			edits.value = { title: 'Permitted update' };
+			await flushDebounce();
+			expect(saveCallback).toHaveBeenCalledTimes(2);
+		});
+
+		it('does not use Update permission to create a version', async () => {
+			const { edits, currentVersion, saveCallback } = setup({ enabled: true, createAllowed: false });
+			currentVersion.value = { id: '+', key: 'draft' };
+			edits.value = { title: 'First edit' };
+			await flushDebounce();
+			expect(saveCallback).not.toHaveBeenCalled();
+		});
+
 		it('fires the save callback after the debounce window when edits change', async () => {
 			const { edits, saveCallback } = setup();
 
