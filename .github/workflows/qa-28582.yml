@@ -1,0 +1,56 @@
+name: Draft autosave regression (28582)
+on:
+  push:
+    branches: [codex/qa-28582-autosave]
+    paths: [.github/workflows/qa-28582.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'pdramos1/directus'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 186ab0a06cd064633e3db28cd96ac993024ddbdc
+          fetch-depth: 5
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Prepare isolated autosave suite
+        shell: bash
+        run: |
+          suite="$RUNNER_TEMP/autosave"
+          mkdir -p "$suite/stores"
+          cp app/src/modules/content/composables/use-auto-save{.test,}.ts "$suite/"
+          cp app/src/stores/{collections,notifications,server}.ts "$suite/stores/"
+          cd "$suite"
+          echo '{"private":true,"type":"module"}' > package.json
+          npm install --no-audit --no-fund vitest@4.1.12 vite@8.1.6 vue@3.5.43 pinia@2.3.1 vue-i18n@11.4.17 @vueuse/core@14.0.0
+          echo "export default { resolve: { alias: { '@': import.meta.dirname } } };" > vitest.config.mjs
+      - name: Verify both assertions fail on the upstream implementation
+        shell: bash
+        run: |
+          suite="$RUNNER_TEMP/autosave"
+          git show 2395bac505d13257280d40bc449787e83d3f29cc:app/src/modules/content/composables/use-auto-save.ts > "$suite/use-auto-save.ts"
+          cd "$suite"
+          if npx --no-install vitest run --reporter=json --outputFile=baseline.json; then exit 1; fi
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const result = JSON.parse(fs.readFileSync('baseline.json'));
+          const cases = result.testResults.flatMap(suite => suite.assertionResults);
+          const failures = cases.filter(test => test.status === 'failed').map(test => test.title).sort();
+          console.log('Expected baseline failures:', failures);
+          assert.deepEqual(failures, ['does not use Update permission to create a version', 'requires Create for a new version and Update after the version receives an ID']);
+          assert.ok(cases.length > 2 && cases.every(test => ['passed','failed'].includes(test.status)));
+          JS
+      - name: Verify the full autosave suite passes on the patch
+        shell: bash
+        run: |
+          cp app/src/modules/content/composables/use-auto-save.ts "$RUNNER_TEMP/autosave/use-auto-save.ts"
+          cd "$RUNNER_TEMP/autosave"
+          npx --no-install vitest run --reporter=verbose
