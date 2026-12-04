@@ -11,6 +11,7 @@ export const AUTO_SAVE_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
 
 export interface UseAutoSaveOptions {
 	currentVersion: Ref<ContentVersionMaybeNew | null>;
+	createVersionsAllowed: Ref<boolean>;
 	updateVersionsAllowed: Ref<boolean>;
 	collection: Ref<string>;
 	debounceMs?: number;
@@ -27,7 +28,11 @@ export function useAutoSave(
 	const notificationsStore = useNotificationsStore();
 	const { t } = useI18n();
 
-	const enabled = computed(() => currentVersion.value !== null && updateVersionsAllowed.value);
+	const enabled = computed(() => {
+		if (!currentVersion.value) return false;
+		if (currentVersion.value.id === '+') return options.createVersionsAllowed.value;
+		return updateVersionsAllowed.value;
+	});
 
 	const currentVersionDateUpdated = computed(() => {
 		const v = currentVersion.value;
