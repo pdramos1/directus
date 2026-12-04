@@ -380,6 +380,7 @@ const {
 	flush: flushAutoSave,
 } = useAutoSave(edits, autoSave, {
 	currentVersion,
+	createVersionsAllowed,
 	updateVersionsAllowed,
 	collection,
 });
